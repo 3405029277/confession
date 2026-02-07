@@ -5,6 +5,8 @@ document.addEventListener('DOMContentLoaded', ()=>{
   const playBtn = document.getElementById('playBtn');
   const lyricsBox = document.getElementById('lyricsBox');
   const lyricsEl = document.getElementById('lyrics');
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const lyricStatus = document.getElementById('lyricStatus');
 
   // lines: combined lyrical/confessional text (you can edit)
   const poemLines = [
@@ -34,6 +36,15 @@ document.addEventListener('DOMContentLoaded', ()=>{
 
   // Type per character with per-char span; use pure color (no gradient)
   async function typePerChar(lines, perChar = 70){
+    if(reducedMotion){
+      const containers = preparePoem(lines);
+      containers.forEach((container, i)=>{
+        container.textContent = lines[i];
+        container.classList.add('visible');
+      });
+      return;
+    }
+
     const containers = preparePoem(lines);
     for(let i=0;i<lines.length;i++){
       const text = lines[i];
@@ -54,9 +65,40 @@ document.addEventListener('DOMContentLoaded', ()=>{
     }
   }
 
-  // music detect (mp3 or flac)
-  function detectMusic(){
-    fetch('./music.mp3').then(r=>{ if(r.ok){ audio.src = './music.mp3'; } else { fetch('./music.flac').then(r2=>{ if(r2.ok) audio.src='./music.flac'; }); } }).catch(()=>{});
+  // music source detect (avoid HEAD-only probing; some preview hosts block HEAD)
+  async function detectMusic(){
+    const candidates = ['./music.mp3', './music.flac', './告五人 - 唯一.flac'];
+
+    const canLoad = (src)=> new Promise((resolve)=>{
+      const onLoaded = ()=>{ cleanup(); resolve(true); };
+      const onError = ()=>{ cleanup(); resolve(false); };
+      const cleanup = ()=>{
+        audio.removeEventListener('loadedmetadata', onLoaded);
+        audio.removeEventListener('error', onError);
+      };
+
+      audio.addEventListener('loadedmetadata', onLoaded, { once: true });
+      audio.addEventListener('error', onError, { once: true });
+      audio.src = src;
+      audio.load();
+    });
+
+    for(const src of candidates){
+      try{
+        const ok = await canLoad(src);
+        if(ok){
+          if(lyricStatus) lyricStatus.textContent = '音频已加载';
+          return true;
+        }
+      }catch(e){
+        // ignore and try next candidate
+      }
+    }
+
+    audio.removeAttribute('src');
+    audio.load();
+    if(lyricStatus) lyricStatus.textContent = '未找到可播放音频';
+    return false;
   }
 
   // parse LRC
@@ -81,6 +123,21 @@ document.addEventListener('DOMContentLoaded', ()=>{
   }
 
   let lrcLines = [];
+
+  function formatTime(sec){
+    if(!Number.isFinite(sec)) return '00:00';
+    const total = Math.max(0, Math.floor(sec));
+    const mm = String(Math.floor(total / 60)).padStart(2, '0');
+    const ss = String(total % 60).padStart(2, '0');
+    return `${mm}:${ss}`;
+  }
+
+  function syncLyricsViewport(){
+    if(!lyricsBox || !lyricsEl) return;
+    const pad = Math.max(48, Math.floor(lyricsBox.clientHeight * 0.42));
+    lyricsEl.style.paddingTop = `${pad}px`;
+    lyricsEl.style.paddingBottom = `${pad}px`;
+  }
   function renderLyrics(lines){
     if(!lyricsEl) return;
     lyricsEl.innerHTML = '';
@@ -91,17 +148,25 @@ document.addEventListener('DOMContentLoaded', ()=>{
       d.textContent = ln.text;
       lyricsEl.appendChild(d);
     });
+    syncLyricsViewport();
     if(lyricsBox) lyricsBox.scrollTop = 0;
   }
 
   async function loadLyrics(){
     try{
       const r = await fetch('./lyrics.lrc');
-      if(!r.ok) return;
+      if(!r.ok){
+        if(lyricStatus) lyricStatus.textContent = '歌词加载失败';
+        return;
+      }
       const txt = await r.text();
       lrcLines = parseLRC(txt);
       renderLyrics(lrcLines);
-    }catch(e){ console.warn('no lyrics file'); }
+      if(lyricStatus) lyricStatus.textContent = lrcLines.length ? '歌词已对齐' : '暂无歌词';
+    }catch(e){
+      console.warn('no lyrics file');
+      if(lyricStatus) lyricStatus.textContent = '未找到歌词文件';
+    }
   }
 
   function findIndexByTime(ms){
@@ -117,16 +182,30 @@ document.addEventListener('DOMContentLoaded', ()=>{
   function centerElement(el, container){
     if(!el || !container) return;
     const top = el.offsetTop - container.clientHeight/2 + el.clientHeight/2;
-    try{ container.scrollTo({top, behavior:'smooth'}); container.scrollTop = top; } catch(e){ container.scrollTop = top; }
+    try{
+      container.scrollTo({top, behavior: reducedMotion ? 'auto' : 'smooth'});
+    } catch(e){
+      container.scrollTop = top;
+    }
   }
 
   let lastIndex = -1;
   let userInteracted = false, userTimeout = null;
+  let autoScrolling = false;
   function attachUserPause(){
     if(!lyricsBox) return;
-    lyricsBox.addEventListener('wheel', ()=>{ userInteracted=true; clearTimeout(userTimeout); userTimeout=setTimeout(()=>userInteracted=false,6000); }, {passive:true});
-    lyricsBox.addEventListener('touchstart', ()=>{ userInteracted=true; clearTimeout(userTimeout); userTimeout=setTimeout(()=>userInteracted=false,6000); }, {passive:true});
-    lyricsBox.addEventListener('scroll', ()=>{ userInteracted=true; clearTimeout(userTimeout); userTimeout=setTimeout(()=>userInteracted=false,6000); }, {passive:true});
+    const pauseAutoCenter = ()=>{
+      userInteracted = true;
+      clearTimeout(userTimeout);
+      userTimeout = setTimeout(()=>{ userInteracted = false; }, 6000);
+    };
+
+    lyricsBox.addEventListener('wheel', pauseAutoCenter, {passive:true});
+    lyricsBox.addEventListener('touchstart', pauseAutoCenter, {passive:true});
+    lyricsBox.addEventListener('pointerdown', pauseAutoCenter, {passive:true});
+    lyricsBox.addEventListener('scroll', ()=>{
+      if(!autoScrolling) pauseAutoCenter();
+    }, {passive:true});
   }
   attachUserPause();
 
@@ -140,23 +219,43 @@ document.addEventListener('DOMContentLoaded', ()=>{
       lastIndex = idx;
       const nodes = lyricsEl.querySelectorAll('.line');
       nodes.forEach((n,i)=> n.classList.toggle('active', i === idx));
-      if(!userInteracted && nodes[idx]) centerElement(nodes[idx], lyricsBox);
+      if(!userInteracted && nodes[idx]){
+        autoScrolling = true;
+        centerElement(nodes[idx], lyricsBox);
+        setTimeout(()=>{ autoScrolling = false; }, reducedMotion ? 0 : 200);
+      }
     }
   });
 
-  audio.addEventListener('play', ()=>{ lastIndex = -1; });
+  audio.addEventListener('play', ()=>{ lastIndex = -1; if(playBtn) playBtn.textContent='暂停'; });
+  audio.addEventListener('pause', ()=>{ if(playBtn) playBtn.textContent='播放'; });
+  audio.addEventListener('ended', ()=>{ if(playBtn) playBtn.textContent='播放'; });
+  audio.addEventListener('loadedmetadata', ()=>{
+    if(lyricStatus) lyricStatus.textContent = `00:00 / ${formatTime(audio.duration)}`;
+  });
+  audio.addEventListener('timeupdate', ()=>{
+    if(lyricStatus && Number.isFinite(audio.duration)){
+      lyricStatus.textContent = `${formatTime(audio.currentTime)} / ${formatTime(audio.duration)}`;
+    }
+  });
 
   if(playBtn){
     playBtn.addEventListener('click', async ()=>{
       try{
-        if(audio.paused){ await audio.play(); playBtn.textContent='暂停'; } else { audio.pause(); playBtn.textContent='播放/暂停'; }
-      }catch(e){ alert('播放失败：请先交互或确认 music.mp3 已上传'); }
+        if(!audio.src){
+          alert('未检测到可播放音频，请确认已上传 music.mp3 / music.flac');
+          return;
+        }
+        if(audio.paused){ await audio.play(); } else { audio.pause(); }
+      }catch(e){ alert('播放失败：请先交互或确认音频文件已上传且格式受浏览器支持'); }
     });
   }
 
   // init
   detectMusic();
   loadLyrics();
+  syncLyricsViewport();
+  window.addEventListener('resize', syncLyricsViewport);
   // start typing after small delay
-  setTimeout(()=>{ typePerChar(poemLines, 70); }, 480);
+  setTimeout(()=>{ typePerChar(poemLines, 70); }, reducedMotion ? 50 : 480);
 });

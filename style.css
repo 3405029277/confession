@@ -1,6 +1,6 @@
 /* style.css - pure color, rounded font, background image as page background */
 @import url('https://fonts.googleapis.com/css2?family=Quicksand:wght@400;600;700&display=swap');
-:root{--primary-cyan:#00e5ff;--primary-pink:#ff6ec7;--poem-color:var(--primary-cyan);--panel-bg: rgba(255,255,255,0.00)}
+:root{--primary-cyan:#00e5ff;--primary-pink:#ff6ec7;--poem-color:var(--primary-cyan);--panel-bg: rgba(255,255,255,0.08)}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%;font-family:"Quicksand", "Noto Sans SC", "PingFang SC","Microsoft YaHei",sans-serif}
 body{
@@ -39,15 +39,21 @@ body::before{
 
 /* player and lyrics */
 .player-wrap{width:100%;max-width:900px;display:flex;gap:18px;align-items:flex-start;justify-content:center;flex-wrap:wrap;padding:8px}
-.player{display:flex;flex-direction:column;align-items:center;gap:8px;width:320px;background:var(--panel-bg);}
+.player{display:flex;flex-direction:column;align-items:center;gap:10px;width:min(360px,100%);background:var(--panel-bg);border:1px solid rgba(255,255,255,0.2);backdrop-filter:blur(6px);padding:14px;border-radius:18px;box-shadow:0 18px 35px rgba(0,0,0,0.25)}
 .mini-cover{width:120px;height:120px;border-radius:16px;object-fit:cover;box-shadow:0 10px 30px rgba(0,0,0,0.32)}
-.controls-row{display:flex;gap:8px}
+.player-title{font-size:14px;font-weight:700;color:rgba(255,255,255,0.9);letter-spacing:.5px}
+.player audio{width:100%}
+.controls-row{display:flex;gap:8px;align-self:stretch;justify-content:center}
 .btn{padding:8px 12px;border-radius:12px;border:none;background:linear-gradient(90deg,var(--poem-color),#ffffff22);color:#012;cursor:pointer;font-weight:700}
+.btn:hover{transform:translateY(-1px);filter:saturate(1.1)}
+.btn:active{transform:translateY(0)}
 .lyrics-wrap{flex:1;min-width:260px;max-width:520px}
-.lyrics-box{height:220px;overflow:auto;padding:8px;border-radius:10px;background:rgba(0,0,0,0.22);backdrop-filter:blur(4px)}
-.lyrics{display:flex;flex-direction:column;gap:6px}
-.line{padding:6px 4px;color:rgba(255,255,255,0.92);transition:color .18s,transform .18s}
-.line.active{color:var(--poem-color);font-weight:800;transform:translateX(6px)}
+.lyrics-box{height:260px;overflow:auto;padding:0 10px;border-radius:14px;background:rgba(0,0,0,0.3);backdrop-filter:blur(5px);border:1px solid rgba(255,255,255,0.12);scroll-behavior:smooth}
+.lyrics{display:flex;flex-direction:column;gap:6px;min-height:100%}
+.line{padding:7px 8px;color:rgba(255,255,255,0.85);transition:color .18s,transform .18s,background-color .18s;border-radius:10px;text-align:center}
+.line.active{color:var(--poem-color);font-weight:800;transform:scale(1.02);background:rgba(255,255,255,0.08)}
+.lyric-status{font-size:12px;color:rgba(255,255,255,0.75)}
+.foot{color:rgba(255,255,255,0.75);font-size:12px;text-shadow:0 2px 10px rgba(0,0,0,0.3)}
 
 /* entry page styles */
 .entry-center{position:relative;z-index:2;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px}
@@ -56,10 +62,14 @@ body::before{
 .entry-sub{color:rgba(255,255,255,0.9);font-weight:600}
 .hint{color:rgba(255,255,255,0.85);font-size:12px;margin-top:6px}
 
+@media (prefers-reduced-motion: reduce){
+  *, *::before, *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
+
 /* responsive */
 @media(max-width:900px){
   .poem{font-size:22px}
   .mini-cover{width:80px;height:80px}
-  .lyrics-box{height:160px}
+  .lyrics-box{height:190px}
   .entry-flower{width:160px;height:160px}
 }
